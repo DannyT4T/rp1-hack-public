@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RP1 AI Agent — Open Metaverse Control Panel</title>
+  <meta name="description" content="AI Humanoid Agent for the RP1 Open Metaverse Hackathon. Monitor, chat, and control your AI agent in real-time.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Animated background -->
+  <div class="bg-grid"></div>
+  <div class="bg-glow bg-glow-1"></div>
+  <div class="bg-glow bg-glow-2"></div>
+  <div class="bg-glow bg-glow-3"></div>
+
+  <!-- Header -->
+  <header class="header">
+    <div class="header-left">
+      <div class="logo">
+        <div class="logo-icon">
+          <svg viewBox="0 0 32 32" fill="none">
+            <circle cx="16" cy="16" r="14" stroke="url(#grad1)" stroke-width="2"/>
+            <circle cx="16" cy="12" r="5" fill="url(#grad1)"/>
+            <path d="M8 24c0-4.4 3.6-8 8-8s8 3.6 8 8" stroke="url(#grad1)" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="22" cy="8" r="3" fill="#00eaff" opacity="0.6"/>
+            <defs>
+              <linearGradient id="grad1" x1="0" y1="0" x2="32" y2="32">
+                <stop offset="0%" stop-color="#00eaff"/>
+                <stop offset="100%" stop-color="#7c3aed"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="logo-text">
+          <h1>RP1 AI Agent</h1>
+          <span class="logo-subtitle">Open Metaverse Hackathon 2026</span>
+        </div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="status-indicator" id="connection-status">
+        <span class="status-dot"></span>
+        <span class="status-text">Running</span>
+      </div>
+      <div class="uptime" id="uptime">00:00:00</div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="main">
+    <!-- Left Column: Agent Info + Controls -->
+    <div class="column column-left">
+      <!-- Agent Card -->
+      <div class="card agent-card">
+        <div class="agent-avatar">
+          <div class="avatar-ring">
+            <div class="avatar-inner">
+              <svg viewBox="0 0 64 64" fill="none" class="avatar-svg">
+                <circle cx="32" cy="24" r="10" fill="#00eaff"/>
+                <path d="M16 52c0-8.8 7.2-16 16-16s16 7.2 16 16" fill="#7c3aed" opacity="0.8"/>
+                <circle cx="28" cy="22" r="2" fill="#0a0a1a"/>
+                <circle cx="36" cy="22" r="2" fill="#0a0a1a"/>
+                <path d="M28 28c2 2 6 2 8 0" stroke="#0a0a1a" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+            </div>
+          </div>
+          <div class="avatar-pulse"></div>
+        </div>
+        <h2 class="agent-name" id="agent-name">Atlas</h2>
+        <p class="agent-role" id="agent-role">Friendly Greeter</p>
+        <div class="agent-stats">
+          <div class="stat">
+            <span class="stat-value" id="msg-count">0</span>
+            <span class="stat-label">Messages</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value" id="action-count">0</span>
+            <span class="stat-label">Actions</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value" id="current-mode">Idle</span>
+            <span class="stat-label">Mode</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Personality Selector -->
+      <div class="card">
+        <h3 class="card-title">
+          <svg viewBox="0 0 20 20" fill="currentColor" class="card-icon">
+            <path d="M10 2a6 6 0 00-6 6v3.586l-.707.707A1 1 0 004 14h12a1 1 0 00.707-1.707L16 11.586V8a6 6 0 00-6-6z"/>
+          </svg>
+          Personality
+        </h3>
+        <div class="personality-grid">
+          <button class="personality-btn active" data-personality="greeter" id="btn-greeter">
+            <span class="personality-emoji">👋</span>
+            <span class="personality-name">Greeter</span>
+            <span class="personality-desc">Warm & welcoming</span>
+          </button>
+          <button class="personality-btn" data-personality="assistant" id="btn-assistant">
+            <span class="personality-emoji">🧠</span>
+            <span class="personality-name">Assistant</span>
+            <span class="personality-desc">Helpful & knowledgeable</span>
+          </button>
+          <button class="personality-btn" data-personality="companion" id="btn-companion">
+            <span class="personality-emoji">🐕</span>
+            <span class="personality-name">Companion</span>
+            <span class="personality-desc">Playful & curious</span>
+          </button>
+          <button class="personality-btn" data-personality="snarky" id="btn-snarky">
+            <span class="personality-emoji">😏</span>
+            <span class="personality-name">Snarky</span>
+            <span class="personality-desc">Witty & sarcastic</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Model Selector -->
+      <div class="card">
+        <h3 class="card-title">
+          <svg viewBox="0 0 20 20" fill="currentColor" class="card-icon">
+            <path d="M13 7H7v6h6V7z"/>
+            <path fill-rule="evenodd" d="M7 2a1 1 0 012 0v1h2V2a1 1 0 112 0v1h2a2 2 0 012 2v2h1a1 1 0 110 2h-1v2h1a1 1 0 110 2h-1v2a2 2 0 01-2 2h-2v1a1 1 0 11-2 0v-1H9v1a1 1 0 11-2 0v-1H5a2 2 0 01-2-2v-2H2a1 1 0 110-2h1V9H2a1 1 0 010-2h1V5a2 2 0 012-2h2V2zM5 5h10v10H5V5z"/>
+          </svg>
+          AI Model
+          <span class="model-badge" id="model-badge">DeepSeek</span>
+        </h3>
+        <div class="model-grid">
+          <button class="model-btn active" data-model="deepseek" id="model-deepseek">
+            <span class="model-btn-name">🔷 DeepSeek V3.2</span>
+            <span class="model-btn-desc">Efficient attention + RL · $0.26/Mt</span>
+          </button>
+          <button class="model-btn" data-model="qwen" id="model-qwen">
+            <span class="model-btn-name">🟣 Qwen 3.5 397B</span>
+            <span class="model-btn-desc">Hybrid MoE architecture · $0.60/Mt</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Behavior Controls -->
+      <div class="card">
+        <h3 class="card-title">
+          <svg viewBox="0 0 20 20" fill="currentColor" class="card-icon">
+            <path fill-rule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z"/>
+          </svg>
+          Behavior Mode
+        </h3>
+        <div class="behavior-grid">
+          <button class="behavior-btn active" data-mode="idle" id="mode-idle">
+            <span>🧘</span> Idle
+          </button>
+          <button class="behavior-btn" data-mode="patrol" id="mode-patrol">
+            <span>🚶</span> Patrol
+          </button>
+          <button class="behavior-btn" data-mode="wander" id="mode-wander">
+            <span>🌀</span> Wander
+          </button>
+        </div>
+      </div>
+
+      <!-- Position -->
+      <div class="card">
+        <h3 class="card-title">
+          <svg viewBox="0 0 20 20" fill="currentColor" class="card-icon">
+            <path fill-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z"/>
+          </svg>
+          Position
+        </h3>
+        <div class="position-display">
+          <div class="position-row">
+            <span class="position-label">Celestial</span>
+            <span class="position-value" id="pos-celestial">104</span>
+          </div>
+          <div class="position-row">
+            <span class="position-label">Latitude</span>
+            <span class="position-value" id="pos-lat">37.7749°N</span>
+          </div>
+          <div class="position-row">
+            <span class="position-label">Longitude</span>
+            <span class="position-value" id="pos-lon">122.4194°W</span>
+          </div>
+          <div class="position-row">
+            <span class="position-label">Radius</span>
+            <span class="position-value" id="pos-radius">6,371,000 m</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Chat -->
+    <div class="column column-right">
+      <div class="card chat-card">
+        <div class="chat-header">
+          <h3 class="card-title">
+            <svg viewBox="0 0 20 20" fill="currentColor" class="card-icon">
+              <path fill-rule="evenodd" d="M18 10c0 3.866-3.582 7-8 7a8.841 8.841 0 01-4.083-.98L2 17l1.338-3.123C2.493 12.767 2 11.434 2 10c0-3.866 3.582-7 8-7s8 3.134 8 7z"/>
+            </svg>
+            Live Chat
+          </h3>
+          <button class="btn-icon" id="clear-chat-btn" title="Clear chat">
+            <svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16">
+              <path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9z"/>
+            </svg>
+          </button>
+        </div>
+        <div class="chat-messages" id="chat-messages">
+          <div class="chat-welcome">
+            <div class="chat-welcome-icon">🤖</div>
+            <p>Send a message to start chatting with the AI agent!</p>
+            <p class="chat-welcome-hint">The agent will respond with text and perform actions in the metaverse.</p>
+          </div>
+        </div>
+        <div class="chat-input-area">
+          <div class="chat-input-wrapper">
+            <input
+              type="text"
+              id="chat-input"
+              class="chat-input"
+              placeholder="Say something to the AI agent..."
+              autocomplete="off"
+              maxlength="500"
+            >
+            <button class="chat-send-btn" id="chat-send-btn">
+              <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18">
+                <path d="M10.894 2.553a1 1 0 00-1.788 0l-7 14a1 1 0 001.169 1.409l5-1.429A1 1 0 009 15.571V11a1 1 0 112 0v4.571a1 1 0 00.725.962l5 1.428a1 1 0 001.17-1.408l-7-14z"/>
+              </svg>
+            </button>
+          </div>
+          <div class="chat-input-info">
+            <span id="username-display">Chatting as: Visitor</span>
+            <button class="btn-text" id="change-name-btn">Change name</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Action Log -->
+      <div class="card action-log-card">
+        <h3 class="card-title">
+          <svg viewBox="0 0 20 20" fill="currentColor" class="card-icon">
+            <path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z"/>
+          </svg>
+          Action Log
+        </h3>
+        <div class="action-log" id="action-log">
+          <div class="action-item">
+            <span class="action-time">--:--:--</span>
+            <span class="action-badge badge-info">system</span>
+            <span class="action-text">Agent initialized. Waiting for interactions...</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <span>Built for the <strong>RP1 Open Metaverse Hackathon</strong> — March 7-8, 2026</span>
+    <span class="footer-separator">•</span>
+    <span>Open Standards · No Lock-in · AI Track</span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

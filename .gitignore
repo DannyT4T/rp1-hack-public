@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+package-lock.json
+
+# Environment files (contain API keys, passwords)
+.env
+.env.local
+.env.*.local
+
+# Build output
+dist/
+build/
+deploy/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+
+# MVMF session data (may contain tokens)
+mvmf.json
+mvmf2.json
+
+# Lock files
+yarn.lock
+.npmrc
+
+# Gemini agent data
+.gemini/
