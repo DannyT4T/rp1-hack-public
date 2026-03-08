@@ -540,7 +540,7 @@ export class VoiceConversation {
         });
     }
 
-    /** Generate TTS audio with meSpeak, inject directly into MVRP. No speakers ever. */
+    /** Generate TTS audio with meSpeak, write directly to MVRP buffer. No speakers ever. */
     private async speakThroughRP1(text: string): Promise<void> {
         this.isSpeaking = true;
 
@@ -554,7 +554,7 @@ export class VoiceConversation {
             }
         }
 
-        // Wait for MVRP context (created async after getUserMedia resolves)
+        // Need an AudioContext for meSpeak WAV decoding
         let mvCtx = this.audioManager?.getMvAudioContext();
         if (!mvCtx) {
             let waitedMs = 0;
@@ -565,24 +565,7 @@ export class VoiceConversation {
             mvCtx = this.audioManager?.getMvAudioContext() ?? null;
             if (!mvCtx) {
                 console.error('[Voice] MVRP context not available — cannot speak through RP1');
-                this.setStatus('❌ RP1 mic not ready');
-                this.isSpeaking = false;
-                return;
-            }
-        }
-
-        // Wait for processor to exist
-        let processor = this.audioManager?.getMvProcessor();
-        if (!processor) {
-            let waited = 0;
-            while (!this.audioManager?.getMvProcessor() && waited < 3000) {
-                await new Promise(r => setTimeout(r, 200));
-                waited += 200;
-            }
-            processor = this.audioManager?.getMvProcessor() ?? null;
-            if (!processor) {
-                console.error('[Voice] MVRP processor not available — cannot speak through RP1');
-                this.setStatus('❌ RP1 mic not ready');
+                this.setStatus('❌ RP1 audio not ready');
                 this.isSpeaking = false;
                 return;
             }
@@ -593,7 +576,8 @@ export class VoiceConversation {
                 speed: Math.round(this.ttsRate * 150),
                 pitch: Math.round(this.ttsPitch * 50),
             });
-            console.log(`[Voice] Injecting ${(samples.length / sampleRate).toFixed(1)}s into RP1 character`);
+            console.log(`[Voice] Writing ${(samples.length / sampleRate).toFixed(1)}s directly to MVRP buffer`);
+            this.setStatus('🔊📡 Broadcasting through RP1 character...');
             await this.audioManager!.injectAudioToRP1(samples, sampleRate);
             console.log('[Voice] RP1 TTS done');
         } catch (err) {

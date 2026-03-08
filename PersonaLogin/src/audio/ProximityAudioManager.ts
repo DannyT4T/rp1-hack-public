@@ -285,42 +285,80 @@ export class ProximityAudioManager {
   }
 
   /**
-   * Inject raw audio samples directly into MVRP's transmission pipeline.
-   * The audio will be broadcast through the RP1 character's proximity voice
-   * WITHOUT playing through the browser speakers.
+   * Inject raw audio samples directly into MVRP's transmission buffer.
+   * 
+   * Instead of connecting to the ScriptProcessor (which MVRP auto-releases),
+   * this writes Int16 samples DIRECTLY to m_Buffer.asSample — the ring buffer
+   * that MVRP's Input() method reads from to encode and transmit.
+   * 
+   * The audio is resampled to MVRP's internal rate (24000 Hz) and fed in
+   * real-time chunks to simulate live microphone input.
    *
-   * @param samples  Mono Float32Array PCM audio
+   * @param samples   Mono Float32Array PCM audio  
    * @param sampleRate  Sample rate of the input audio
-   * @returns Promise that resolves when playback finishes
+   * @returns Promise that resolves when all audio has been written
    */
   injectAudioToRP1(samples: Float32Array, sampleRate: number): Promise<void> {
     return new Promise((resolve, reject) => {
       const mvAudio = this.getMvAudio();
-      if (!mvAudio || !mvAudio.m_pNode_Processor || !mvAudio.m_pContext) {
-        reject(new Error('MVRP mic not active — call enableMicrophone() first'));
+      if (!mvAudio || !mvAudio.m_Buffer || !mvAudio.m_Buffer.asSample) {
+        reject(new Error('MVRP buffer not available'));
         return;
       }
 
-      const ctx: AudioContext = mvAudio.m_pContext;
-      const processor: ScriptProcessorNode = mvAudio.m_pNode_Processor;
+      // MVRP internal sample rate (from constructor: 24000)
+      const mvrpRate: number = mvAudio.m_nSampleRate;
+      const buffer = mvAudio.m_Buffer;
 
-      // Create an AudioBuffer with the samples
-      const buffer = ctx.createBuffer(1, samples.length, sampleRate);
-      buffer.getChannelData(0).set(samples);
+      // Resample input audio to MVRP's rate
+      const ratio = mvrpRate / sampleRate;
+      const outLen = Math.floor(samples.length * ratio);
+      const resampled = new Int16Array(outLen);
 
-      // Create a source and connect directly to MVRP's processor
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.connect(processor);
+      for (let i = 0; i < outLen; i++) {
+        const srcIdx = i / ratio;
+        const idx = Math.floor(srcIdx);
+        const frac = srcIdx - idx;
+        const a = samples[Math.min(idx, samples.length - 1)];
+        const b = samples[Math.min(idx + 1, samples.length - 1)];
+        const val = a + (b - a) * frac;
+        // Float32 [-1, 1] → Int16 [-32767, 32767]
+        resampled[i] = Math.max(-32767, Math.min(32767, Math.round(val * 32767)));
+      }
 
-      source.onended = () => {
-        try { source.disconnect(); } catch { }
-        console.log('[ProximityAudioManager] Audio injection finished');
-        resolve();
-      };
+      console.log(`[ProximityAudioManager] Direct buffer write: ${outLen} samples @ ${mvrpRate}Hz (${(outLen / mvrpRate).toFixed(1)}s)`);
 
-      console.log(`[ProximityAudioManager] Injecting ${(samples.length / sampleRate).toFixed(1)}s of audio into RP1 character`);
-      source.start();
+      // Feed in real-time chunks (samplesPerSlice at sliceRate)
+      const samplesPerSlice: number = mvAudio.m_nSamples_Slice; // 24000/64 = 375
+      let writePos = 0;
+
+      const feedInterval = setInterval(() => {
+        // Keep bAudio true so MVRP doesn't auto-release
+        if (mvAudio.m_Input) {
+          mvAudio.m_Input.bAudio = true;
+        }
+
+        // Write one slice worth of samples  
+        const end = Math.min(writePos + samplesPerSlice, outLen);
+        for (let i = writePos; i < end; i++) {
+          buffer.asSample[buffer.nTail % buffer.nCount] = resampled[i];
+          buffer.nTail++;
+          buffer.nLength++;
+        }
+
+        // Update audio amplitude stats so MVRP knows there's audio
+        if (mvAudio.m_aStat && mvAudio.m_aStat[mvAudio.STAT_AUDIO_AMP]) {
+          mvAudio.m_aStat[mvAudio.STAT_AUDIO_AMP].anValue = [1, 1, 1];
+        }
+
+        writePos = end;
+
+        if (writePos >= outLen) {
+          clearInterval(feedInterval);
+          console.log('[ProximityAudioManager] Direct buffer write complete');
+          resolve();
+        }
+      }, 1000 / 64); // 64 = sliceRate, so ~15.6ms per slice
     });
   }
 
