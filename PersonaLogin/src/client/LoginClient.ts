@@ -192,6 +192,12 @@ export class LoginClient {
     if (audioMgr) {
       this.voiceConversation.setAudioManager(audioMgr);
     }
+
+    // Wire InWorldSession so voice conversation can send audio via UPDATE payload
+    const inWorld = this.userSession?.personaSession?.inWorld;
+    if (inWorld) {
+      this.voiceConversation.setInWorldSession(inWorld);
+    }
   }
 
   // ─── Event binding ─────────────────────────────────────────────────────────

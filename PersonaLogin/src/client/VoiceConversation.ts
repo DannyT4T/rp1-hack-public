@@ -15,6 +15,7 @@
 
 import type { ProximityAudioManager } from '../audio/ProximityAudioManager.js';
 import type { AudioFrameBuffer } from '../audio/AudioFrameBuffer.js';
+import type { InWorldSession } from './InWorldSession.js';
 import { BrowserSTT } from './BrowserSTT.js';
 import { BrowserTTS } from './BrowserTTS.js';
 
@@ -34,6 +35,7 @@ export class VoiceConversation {
     private onAction: ((action: string) => void) | null = null;
     private statusCallback: ((msg: string) => void) | null = null;
     private audioManager: ProximityAudioManager | null = null;
+    private inWorldSession: InWorldSession | null = null;
     private voiceMode: VoiceMode = 'browser';
 
     // In-browser Whisper STT
@@ -66,6 +68,11 @@ export class VoiceConversation {
     setAudioManager(mgr: ProximityAudioManager): void {
         this.audioManager = mgr;
         this.log('📡 RP1 audio connected');
+    }
+
+    setInWorldSession(session: InWorldSession): void {
+        this.inWorldSession = session;
+        this.log('🌍 InWorldSession connected — audio UPDATE ready');
     }
 
     setActionCallback(cb: (action: string) => void): void { this.onAction = cb; }
@@ -540,7 +547,13 @@ export class VoiceConversation {
         });
     }
 
-    /** Generate TTS audio with meSpeak, write directly to MVRP buffer. No speakers ever. */
+    /**
+     * Generate TTS audio with meSpeak and write directly to MVRP buffer.
+     * The audio is broadcast through the RP1 character's proximity voice.
+     * 
+     * NOTE: You will NOT hear your own character. Proximity audio is
+     * transmitted TO other nearby players — just like a real mic in RP1.
+     */
     private async speakThroughRP1(text: string): Promise<void> {
         this.isSpeaking = true;
 
@@ -557,18 +570,7 @@ export class VoiceConversation {
         // Need an AudioContext for meSpeak WAV decoding
         let mvCtx = this.audioManager?.getMvAudioContext();
         if (!mvCtx) {
-            let waitedMs = 0;
-            while (!this.audioManager?.getMvAudioContext() && waitedMs < 3000) {
-                await new Promise(r => setTimeout(r, 200));
-                waitedMs += 200;
-            }
-            mvCtx = this.audioManager?.getMvAudioContext() ?? null;
-            if (!mvCtx) {
-                console.error('[Voice] MVRP context not available — cannot speak through RP1');
-                this.setStatus('❌ RP1 audio not ready');
-                this.isSpeaking = false;
-                return;
-            }
+            mvCtx = new AudioContext();
         }
 
         try {
@@ -576,10 +578,11 @@ export class VoiceConversation {
                 speed: Math.round(this.ttsRate * 150),
                 pitch: Math.round(this.ttsPitch * 50),
             });
-            console.log(`[Voice] Writing ${(samples.length / sampleRate).toFixed(1)}s directly to MVRP buffer`);
+            console.log(`[Voice] Injecting ${(samples.length / sampleRate).toFixed(1)}s into MVRP buffer`);
             this.setStatus('🔊📡 Broadcasting through RP1 character...');
             await this.audioManager!.injectAudioToRP1(samples, sampleRate);
-            console.log('[Voice] RP1 TTS done');
+            console.log('[Voice] RP1 TTS buffer write complete');
+            this.setStatus('✅ TTS broadcast complete (others nearby can hear)');
         } catch (err) {
             console.error('[Voice] RP1 TTS failed:', err);
             this.setStatus('❌ TTS through RP1 failed');

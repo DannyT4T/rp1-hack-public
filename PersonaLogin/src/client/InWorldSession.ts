@@ -248,6 +248,88 @@ export class InWorldSession extends Session {
     }
   }
 
+  /**
+   * Send an avatar UPDATE with embedded audio data.
+   * 
+   * Per the RP1 UPDATE payload spec:
+   *   wSamples = 375 (24000 Hz / 64 slices per sec)
+   *   wCodec   = 0 (uncompressed PCM16)
+   *   wSize    = 750 (375 × 2 bytes)
+   *   abData   = Uint8Array of Int16 PCM samples (little-endian)
+   * 
+   * @param audioChunk  Int16Array of exactly 375 samples (one slice)
+   */
+  public sendAudioUpdate(audioChunk: Int16Array): void {
+    if (!this.personaSession || !this.personaSession.pRPersona) {
+      return;
+    }
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const pRPersona = this.personaSession.pRPersona as any;
+      const tmStamp: number = this.lastServerTime || Date.now();
+
+      // Get current avatar position from puppet
+      const puppet = this.puppet;
+      const transform = puppet?.getTransform() ?? { x: 0, y: 0, z: 0, rotY: 0 };
+
+      // Body rotation 
+      const sinHalf = Math.sin(transform.rotY / 2);
+      const cosHalf = Math.cos(transform.rotY / 2);
+
+      // Base RP1 orientation: 90° around X
+      const bx = 0.7071068;
+      const bw = 0.7071068;
+      const bodyQuat = [
+        bx * cosHalf,
+        bw * sinHalf,
+        -bx * sinHalf,
+        bw * cosHalf,
+      ];
+
+      // Convert Int16Array → Uint8Array (same underlying bytes)
+      const abData = new Uint8Array(audioChunk.buffer, audioChunk.byteOffset, audioChunk.byteLength);
+
+      pRPersona.Send('UPDATE', {
+        tmStamp,
+        pState: {
+          bControl: 0,
+          bVolume: 80,           // Non-zero volume = speaking
+          wFlag: 0,
+          bSerial_A: 0,
+          bSerial_B: 0,
+          wOrder: 0,
+          bCoordSys: 156,
+          pPosition_Head: {
+            pParent: { twObjectIx: 104, wClass: 71 },
+            pRelative: {
+              vPosition: {
+                dX: transform.x,
+                dY: transform.y,
+                dZ: transform.z,
+              },
+            },
+          },
+          pRotation_Head: { dwV: pRPersona.Quat_Encode([bx, 0, 0, bw]) },
+          pRotation_Body: { dwV: pRPersona.Quat_Encode(bodyQuat) },
+          pPosition_Hand_Left: { dwV: pRPersona.Vect_Encode([-0.2, -0.6, -0.1]) },
+          pRotation_Hand_Left: { dwV: pRPersona.Quat_Encode([0, 0, 0, 1]) },
+          pPosition_Hand_Right: { dwV: pRPersona.Vect_Encode([0.2, -0.6, -0.1]) },
+          pRotation_Hand_Right: { dwV: pRPersona.Quat_Encode([0, 0, 0, 1]) },
+          bHand_Left: Array.from(new Uint8Array(6)),
+          bHand_Right: Array.from(new Uint8Array(6)),
+          bFace: [24, 23, 22, 21],
+        },
+        wSamples: audioChunk.length,   // 375
+        wCodec: 0,                      // uncompressed PCM16
+        wSize: audioChunk.byteLength,   // 750
+        abData: abData,
+      });
+    } catch (err) {
+      console.error('[InWorldSession] Audio UPDATE failed:', err);
+    }
+  }
+
   // ─── Proximity Listener ────────────────────────────────────────────────────
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
