@@ -18,6 +18,7 @@ const MIME_TYPES = {
   ".css": "text/css",
   ".png": "image/png",
   ".svg": "image/svg+xml",
+  ".json": "application/json",
 };
 
 mkdirSync(deployDir, { recursive: true });
@@ -62,27 +63,40 @@ watch(srcDir, { recursive: true }, (event, filename) => {
   }
 });
 
+// Static file root directories (deploy first, then src/html as fallback)
+const htmlDir = resolve(root, "src/html");
+
 // HTTP server
 const server = createServer((req, res) => {
   let urlPath = req.url ?? "/";
   if (urlPath === "/") urlPath = "/index.html";
 
-  const filePath = resolve(deployDir, urlPath.slice(1));
-  const ext = extname(filePath);
+  const ext = extname(urlPath);
   const contentType = MIME_TYPES[ext] ?? "application/octet-stream";
 
+  // Try deploy/ first, then fall back to src/html/ (for vendor files etc.)
+  const deployPath = resolve(deployDir, urlPath.slice(1));
+  const htmlPath = resolve(htmlDir, urlPath.slice(1));
+
+  let content;
   try {
-    const content = readFileSync(filePath);
-    res.writeHead(200, {
-      "Content-Type": contentType,
-      "Cache-Control": "no-cache",
-      "Access-Control-Allow-Origin": "*",
-    });
-    res.end(content);
+    content = readFileSync(deployPath);
   } catch {
-    res.writeHead(404, { "Content-Type": "text/plain" });
-    res.end("Not found");
+    try {
+      content = readFileSync(htmlPath);
+    } catch {
+      res.writeHead(404, { "Content-Type": "text/plain" });
+      res.end("Not found");
+      return;
+    }
   }
+
+  res.writeHead(200, {
+    "Content-Type": contentType,
+    "Cache-Control": "no-cache",
+    "Access-Control-Allow-Origin": "*",
+  });
+  res.end(content);
 });
 
 server.listen(PORT, () => {

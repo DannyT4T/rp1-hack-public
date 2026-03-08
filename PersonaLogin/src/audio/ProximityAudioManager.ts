@@ -203,9 +203,16 @@ export class ProximityAudioManager {
   }
 
   /**
-   * Enable microphone capture and transmission to the server.
-   * Restarts the audio engine with mic enabled if not already active.
-   * This is required for the AI avatar to "speak" through RP1 proximity.
+   * Enable the MVRP transmission pipeline for audio injection.
+   * 
+   * Instead of calling Capture() (which requires getUserMedia and mic permission),
+   * we create a SILENT audio source and manually set up the ScriptProcessor
+   * pipeline exactly like MVRP.onStream() does. This allows us to inject TTS
+   * audio without needing microphone permission.
+   * 
+   * The pipeline created:
+   *   OscillatorNode(0Hz) → MediaStreamDest → MediaStreamSource → ScriptProcessor
+   *   (same structure as MVRP.onStream but with silent input instead of mic)
    */
   enableMicrophone(): void {
     if (!this.proximity) {
@@ -213,23 +220,60 @@ export class ProximityAudioManager {
       return;
     }
     const mvAudio = this.proximity.GetAudio();
-    if (!mvAudio) return;
+    if (!mvAudio) {
+      console.warn('[ProximityAudioManager] Cannot enable mic — no audio instance');
+      return;
+    }
 
-    // Check if mic is already enabled
-    if (mvAudio.m_pMicrophoneStream) {
-      console.log('[ProximityAudioManager] Mic already enabled');
+    // If processor already exists, just unmute
+    if (mvAudio.m_pNode_Processor) {
+      console.log('[ProximityAudioManager] Processor already exists, unmuting');
       mvAudio.Mute(false);
       return;
     }
 
-    // Restart with mic enabled
-    try {
-      mvAudio.Start(true);
-      mvAudio.Mute(false);
-      console.log('[ProximityAudioManager] Mic enabled — audio will be transmitted to RP1');
-    } catch (err) {
-      console.error('[ProximityAudioManager] Failed to enable mic:', err);
+    // Ensure context exists (Start creates it)
+    if (!mvAudio.m_pContext) {
+      console.log('[ProximityAudioManager] Creating audio context...');
+      mvAudio.Start(false); // false = don't call Capture/getUserMedia
     }
+
+    const ctx: AudioContext = mvAudio.m_pContext;
+    if (!ctx) {
+      console.error('[ProximityAudioManager] Failed to create AudioContext');
+      return;
+    }
+
+    // Create Init/buffer if not done
+    if (!mvAudio.m_Buffer || !mvAudio.m_Buffer.asSample) {
+      mvAudio.Init();
+      mvAudio.m_Buffer.pArrayBuffer = new ArrayBuffer(mvAudio.m_Buffer.nBytes);
+      mvAudio.m_Buffer.asSample = new Int16Array(mvAudio.m_Buffer.pArrayBuffer);
+    }
+
+    // Create a SILENT audio source (no mic permission needed!)
+    // This mimics what onStream() does but with a silent stream
+    const oscillator = ctx.createOscillator();
+    oscillator.frequency.value = 0; // silent
+    const silentDest = ctx.createMediaStreamDestination();
+    oscillator.connect(silentDest);
+    oscillator.start();
+
+    // Set up the processor pipeline exactly like MVRP.onStream()
+    mvAudio.m_pNode_Microphone = ctx.createMediaStreamSource(silentDest.stream);
+    mvAudio.m_pNode_Processor = ctx.createScriptProcessor(mvAudio.m_Buffer.nSize, 1, 1);
+    mvAudio.m_pNode_Processor.onaudioprocess = mvAudio.onAudioProcess.bind(mvAudio);
+    mvAudio.m_pNode_Microphone.connect(mvAudio.m_pNode_Processor);
+    mvAudio.m_pNode_Processor.connect(ctx.destination);
+
+    // Mark as active so MVRP's Input() method processes audio
+    mvAudio.m_pMedia = Promise.resolve(); // fake resolved promise
+    mvAudio.m_Input.nCapture = ctx.currentTime;
+    mvAudio.m_Input.bAudio = true; // prevent auto-release
+
+    mvAudio.Mute(false);
+
+    console.log('[ProximityAudioManager] ✅ Silent MVRP pipeline created — ready for TTS injection (no mic permission needed)');
   }
 
   /**

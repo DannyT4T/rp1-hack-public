@@ -1,17 +1,20 @@
 /**
  * BrowserTTS — in-browser TTS that returns audio data (for RP1 character voice).
  *
- * Uses meSpeak.js (eSpeak compiled to JS) from npm CDN.
+ * Uses meSpeak.js v2.0 (eSpeak compiled to JS) from LOCAL vendor files.
  * Generates WAV ArrayBuffer via CALLBACK → decoded to Float32Array → injected into MVRP.
  * No API keys, runs entirely in the browser.
+ *
+ * Files loaded from /vendor/mespeak/:
+ *   - mespeak.js (24KB main script)
+ *   - mespeak-core.js (1.5MB eSpeak WASM/asm.js core)
+ *   - voices/en/en-us.json (115KB English voice data)
  */
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let meSpeak: any = null;
 let meSpeakReady = false;
 let meSpeakLoading = false;
-
-const MESPEAK_CDN = 'https://cdn.jsdelivr.net/npm/mespeak@2.0.2';
 
 async function loadMeSpeak(): Promise<void> {
     if (meSpeakReady) return;
@@ -21,33 +24,32 @@ async function loadMeSpeak(): Promise<void> {
     }
 
     meSpeakLoading = true;
-    console.log('[BrowserTTS] Loading meSpeak from CDN...');
+    console.log('[BrowserTTS] Loading meSpeak from local vendor...');
 
     return new Promise<void>((resolve, reject) => {
+        // Load main meSpeak script from local vendor folder
         const script = document.createElement('script');
-        script.src = `${MESPEAK_CDN}/src/index.min.js`;
+        script.src = '/vendor/mespeak/mespeak.js';
 
         script.onload = () => {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             meSpeak = (window as any).meSpeak;
             if (!meSpeak) {
                 meSpeakLoading = false;
-                console.error('[BrowserTTS] meSpeak global not found');
+                console.error('[BrowserTTS] meSpeak global not found after loading script');
                 reject(new Error('meSpeak global not found'));
                 return;
             }
 
             console.log('[BrowserTTS] Script loaded, loading voice...');
 
-            // v2.0: config is built-in, loadConfig does nothing but we call it for safety
-            meSpeak.loadConfig(`${MESPEAK_CDN}/mespeak_config.json`);
-
-            // Load English US voice
-            meSpeak.loadVoice(`${MESPEAK_CDN}/voices/en/en-us.json`, (success: boolean) => {
+            // v2.0: config is built-in. loadConfig() is a no-op but call for safety.
+            // Voice files are loaded relative to the mespeak.js script location.
+            meSpeak.loadVoice('/vendor/mespeak/voices/en/en-us.json', (success: boolean) => {
                 if (success) {
                     meSpeakReady = true;
                     meSpeakLoading = false;
-                    console.log('[BrowserTTS] ✅ meSpeak ready');
+                    console.log('[BrowserTTS] ✅ meSpeak ready with English US voice');
                     resolve();
                 } else {
                     meSpeakLoading = false;
@@ -62,13 +64,13 @@ async function loadMeSpeak(): Promise<void> {
                     meSpeakLoading = false;
                     reject(new Error('meSpeak voice load timeout'));
                 }
-            }, 10000);
+            }, 15000);
         };
 
         script.onerror = (e) => {
             meSpeakLoading = false;
-            console.error('[BrowserTTS] Script load failed:', e);
-            reject(new Error('Failed to load meSpeak from CDN'));
+            console.error('[BrowserTTS] Failed to load mespeak.js:', e);
+            reject(new Error('Failed to load mespeak.js'));
         };
 
         document.head.appendChild(script);
@@ -109,25 +111,24 @@ export class BrowserTTS {
 
         console.log(`[BrowserTTS] Generating: "${text.substring(0, 50)}..." speed=${speed} pitch=${pitch}`);
 
-        // Use CALLBACK pattern — meSpeak v2.0 requires callback for rawdata
+        // meSpeak v2.0: rawdata with callback returns WAV ArrayBuffer
         const wavBuffer = await new Promise<ArrayBuffer>((resolve, reject) => {
             meSpeak.speak(text, {
                 speed,
                 pitch,
                 variant: 'm3',
-                rawdata: true,  // returns ArrayBuffer (uint8) WAV in callback
+                rawdata: true,  // returns ArrayBuffer (uint8) WAV data in callback
             }, (success: boolean, _id: number, stream: ArrayBuffer) => {
                 if (success && stream) {
                     console.log(`[BrowserTTS] WAV generated: ${stream.byteLength} bytes`);
                     resolve(stream);
                 } else {
-                    reject(new Error('meSpeak.speak() failed'));
+                    reject(new Error('meSpeak.speak() returned no data'));
                 }
             });
         });
 
         // Decode WAV → AudioBuffer → Float32Array
-        // slice(0) to avoid detached ArrayBuffer issues
         const audioBuffer = await ctx.decodeAudioData(wavBuffer.slice(0));
         const samples = new Float32Array(audioBuffer.getChannelData(0));
 
