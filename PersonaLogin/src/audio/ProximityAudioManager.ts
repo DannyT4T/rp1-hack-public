@@ -4,6 +4,7 @@ declare const MV: any;
 
 import { AVStreamAudioPlayer } from './AVStreamAudioPlayer.js';
 import type { AudioFrameCapture } from './AudioFrameCapture.js';
+import { AudioFrameBuffer } from './AudioFrameBuffer.js';
 
 /**
  * ProximityAudioManager – owns the MV.MVRP.Proximity instance and wires it to
@@ -62,6 +63,13 @@ export class ProximityAudioManager {
   /** Pre-allocated interleaved scratch buffer for writeDecodedSamplesToCapture. */
   private decodeInterleavedBuffer: Float32Array = new Float32Array(0);
 
+  // ── Destination-tap capture (reliable approach) ──
+  private captureProcessor: ScriptProcessorNode | null = null;
+  private captureGainNode: GainNode | null = null;
+  private captureBuffer: AudioFrameBuffer | null = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private originalConnect: any = null;
+
   /**
    * @param pLnG  The active pLnG service client from the MSF fabric
    *              (i.e. `getPFabric().pLnG`).  Its `.pClient` property is the
@@ -115,6 +123,9 @@ export class ProximityAudioManager {
 
         // Hook into MVRP decode to capture raw PCM samples
         this.setupDecodeInterception(mvAudio);
+
+        // Set up reliable audio capture by intercepting AudioNode.connect
+        this.setupDestinationCapture(ctx);
 
         console.log('[ProximityAudioManager] AVStreamAudioPlayer ready (sampleRate:', ctx.sampleRate, 'Hz)');
       }
@@ -176,6 +187,115 @@ export class ProximityAudioManager {
    */
   deafOutput(deaf: boolean): void {
     this.proximity?.GetAudio()?.Deaf(deaf);
+  }
+
+  // ── Mic audio processing controls (default OFF for clean RP1 audio) ──
+  private micEchoCancellation = false;
+  private micNoiseSuppression = false;
+  private micAutoGainControl = false;
+
+  /** Configure mic audio processing. Changes take effect next time mic is enabled. */
+  setMicProcessing(opts: { echoCancellation?: boolean; noiseSuppression?: boolean; autoGainControl?: boolean }): void {
+    if (opts.echoCancellation !== undefined) this.micEchoCancellation = opts.echoCancellation;
+    if (opts.noiseSuppression !== undefined) this.micNoiseSuppression = opts.noiseSuppression;
+    if (opts.autoGainControl !== undefined) this.micAutoGainControl = opts.autoGainControl;
+    console.log(`[ProximityAudioManager] Mic processing: echo=${this.micEchoCancellation}, noise=${this.micNoiseSuppression}, agc=${this.micAutoGainControl}`);
+  }
+
+  /**
+   * Enable microphone capture and transmission to the server.
+   * Restarts the audio engine with mic enabled if not already active.
+   * This is required for the AI avatar to "speak" through RP1 proximity.
+   */
+  enableMicrophone(): void {
+    if (!this.proximity) {
+      console.warn('[ProximityAudioManager] Cannot enable mic — proximity not started');
+      return;
+    }
+    const mvAudio = this.proximity.GetAudio();
+    if (!mvAudio) return;
+
+    // Check if mic is already enabled
+    if (mvAudio.m_pMicrophoneStream) {
+      console.log('[ProximityAudioManager] Mic already enabled');
+      mvAudio.Mute(false);
+      return;
+    }
+
+    // Restart with mic enabled
+    try {
+      mvAudio.Start(true);
+      mvAudio.Mute(false);
+      console.log('[ProximityAudioManager] Mic enabled — audio will be transmitted to RP1');
+    } catch (err) {
+      console.error('[ProximityAudioManager] Failed to enable mic:', err);
+    }
+  }
+
+  /**
+   * Returns the underlying MV.MVRP.Audio instance for advanced audio manipulation.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  getMvAudio(): any {
+    return this.proximity?.GetAudio() ?? null;
+  }
+
+  /**
+   * Inject raw audio samples directly into MVRP's transmission pipeline.
+   * The audio will be broadcast through the RP1 character's proximity voice
+   * WITHOUT playing through the browser speakers.
+   *
+   * @param samples  Mono Float32Array PCM audio
+   * @param sampleRate  Sample rate of the input audio
+   * @returns Promise that resolves when playback finishes
+   */
+  injectAudioToRP1(samples: Float32Array, sampleRate: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const mvAudio = this.getMvAudio();
+      if (!mvAudio || !mvAudio.m_pNode_Processor || !mvAudio.m_pContext) {
+        reject(new Error('MVRP mic not active — call enableMicrophone() first'));
+        return;
+      }
+
+      const ctx: AudioContext = mvAudio.m_pContext;
+      const processor: ScriptProcessorNode = mvAudio.m_pNode_Processor;
+
+      // Create an AudioBuffer with the samples
+      const buffer = ctx.createBuffer(1, samples.length, sampleRate);
+      buffer.getChannelData(0).set(samples);
+
+      // Create a source and connect directly to MVRP's processor
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(processor);
+
+      source.onended = () => {
+        try { source.disconnect(); } catch { }
+        console.log('[ProximityAudioManager] Audio injection finished');
+        resolve();
+      };
+
+      console.log(`[ProximityAudioManager] Injecting ${(samples.length / sampleRate).toFixed(1)}s of audio into RP1 character`);
+      source.start();
+    });
+  }
+
+  /**
+   * Get MVRP's AudioContext for creating audio nodes.
+   * Returns null if mic is not active.
+   */
+  getMvAudioContext(): AudioContext | null {
+    const mvAudio = this.getMvAudio();
+    return mvAudio?.m_pContext ?? null;
+  }
+
+  /**
+   * Get MVRP's mic ScriptProcessor node for connecting audio sources.
+   * Returns null if mic is not active.
+   */
+  getMvProcessor(): ScriptProcessorNode | null {
+    const mvAudio = this.getMvAudio();
+    return mvAudio?.m_pNode_Processor ?? null;
   }
 
   // ─── Accessors ────────────────────────────────────────────────────────────
@@ -296,7 +416,7 @@ export class ProximityAudioManager {
       return result;
     };
 
-    mvAudio.Decode[0] = function(
+    mvAudio.Decode[0] = function (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       this: any,
       channelData: Float32Array[],
@@ -308,7 +428,7 @@ export class ProximityAudioManager {
       return decodeInterceptor(this, channelData, wSamples, byteStream, originalDecode0);
     };
 
-    mvAudio.Decode[1] = function(
+    mvAudio.Decode[1] = function (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       this: any,
       channelData: Float32Array[],
@@ -336,11 +456,11 @@ export class ProximityAudioManager {
       this.decodeInterleavedBuffer = new Float32Array(needed);
     }
 
-    const left  = channelData[0] as Float32Array;
+    const left = channelData[0] as Float32Array;
     const right = channelData[1] as Float32Array;
 
     for (let i = 0; i < wSamples; i++) {
-      this.decodeInterleavedBuffer[i * 2]     = left[i];
+      this.decodeInterleavedBuffer[i * 2] = left[i];
       this.decodeInterleavedBuffer[i * 2 + 1] = right[i];
     }
 
@@ -389,14 +509,107 @@ export class ProximityAudioManager {
     const mvrpAudio: any = this.proximity.GetAudio();
     if (!mvrpAudio) return null;
     return {
-      sampleRate:      mvrpAudio.m_nSampleRate    ?? 48000,
+      sampleRate: mvrpAudio.m_nSampleRate ?? 48000,
       samplesPerSlice: mvrpAudio.m_nSamples_Slice ?? 960,
-      bytesPerSample:  mvrpAudio.m_nBytes_Sample  ?? 2,
+      bytesPerSample: mvrpAudio.m_nBytes_Sample ?? 2,
     };
   }
 
   /** Returns `true` if the audio engine is currently active. */
   get isStarted(): boolean {
     return this._started;
+  }
+
+  // ─── Destination-tap capture ──────────────────────────────────────────────
+
+  /**
+   * Returns the capture ring buffer that receives all audio going to speakers.
+   * Used by VoiceConversation for RP1 World Audio mode.
+   */
+  getCaptureBuffer(): AudioFrameBuffer | null {
+    return this.captureBuffer;
+  }
+
+  /**
+   * Intercept all audio going to AudioContext.destination by monkey-patching
+   * AudioNode.prototype.connect.  Creates a ScriptProcessorNode that captures
+   * a copy of every audio node that connects to destination, writing the
+   * interleaved stereo samples to a shared AudioFrameBuffer.
+   *
+   * This is the only reliable approach because MVRP routes audio to
+   * ctx.destination internally, bypassing our custom audio graph.
+   */
+  private setupDestinationCapture(ctx: AudioContext): void {
+    const sampleRate = ctx.sampleRate || 48000;
+
+    // Create capture buffer (4 seconds of stereo audio)
+    this.captureBuffer = new AudioFrameBuffer(
+      sampleRate * 2 * 4, // capacity: 4s stereo
+      sampleRate,
+      2
+    );
+
+    // Create a GainNode as the capture tap point (unity gain)
+    this.captureGainNode = ctx.createGain();
+    this.captureGainNode.gain.value = 1.0;
+
+    // Create ScriptProcessorNode to read audio from the gain node
+    this.captureProcessor = ctx.createScriptProcessor(4096, 2, 2);
+
+    const captureBuffer = this.captureBuffer;
+    const interleavedBuf = new Float32Array(4096 * 2);
+
+    this.captureProcessor.onaudioprocess = (event: AudioProcessingEvent) => {
+      const input = event.inputBuffer;
+      const numChannels = input.numberOfChannels;
+      const len = input.length;
+
+      if (numChannels >= 2) {
+        const left = input.getChannelData(0);
+        const right = input.getChannelData(1);
+        for (let i = 0; i < len; i++) {
+          interleavedBuf[i * 2] = left[i];
+          interleavedBuf[i * 2 + 1] = right[i];
+        }
+        captureBuffer.write(interleavedBuf, 0, len * 2);
+      } else if (numChannels === 1) {
+        const ch = input.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          interleavedBuf[i * 2] = ch[i];
+          interleavedBuf[i * 2 + 1] = ch[i];
+        }
+        captureBuffer.write(interleavedBuf, 0, len * 2);
+      }
+
+      // Pass through to output (silent output - don't add extra audio)
+      for (let ch = 0; ch < event.outputBuffer.numberOfChannels; ch++) {
+        event.outputBuffer.getChannelData(ch).fill(0);
+      }
+    };
+
+    // Wire: captureGainNode → captureProcessor → ctx.destination
+    // (The processor outputs silence so it doesn't add noise)
+    this.captureGainNode.connect(this.captureProcessor);
+    this.captureProcessor.connect(ctx.destination);
+
+    // Monkey-patch AudioNode.prototype.connect to intercept connections to destination
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const realConnect = AudioNode.prototype.connect as any;
+    this.originalConnect = realConnect;
+    const destination = ctx.destination;
+    const captureGain = this.captureGainNode;
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    AudioNode.prototype.connect = function (this: AudioNode, dest: any, ...args: any[]) {
+      // If connecting to destination, ALSO connect to our capture gain
+      if (dest === destination && this !== captureGain && this !== (captureBuffer as unknown as AudioNode)) {
+        try {
+          realConnect.call(this, captureGain);
+        } catch { /* node may not support multiple connections */ }
+      }
+      return realConnect.call(this, dest, ...args);
+    };
+
+    console.log('[ProximityAudioManager] Destination capture active — intercepting all audio to speakers');
   }
 }

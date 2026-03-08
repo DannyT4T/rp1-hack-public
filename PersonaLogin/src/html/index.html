@@ -974,6 +974,164 @@
             </div><!-- /.teleport-panel-inner -->
          </div>
 
+         <!-- ═══════════════════════════════════════════════════════════════ -->
+         <!-- Voice AI Conversation Panel                                    -->
+         <!-- ═══════════════════════════════════════════════════════════════ -->
+         <div class="card bg-light rounded-5" id="voice-ai-card">
+            <div class="card-header" style="background: linear-gradient(135deg, #6930c3, #5390d9); color: white;">
+               <h5 class="mb-0"><i class="fa-solid fa-comments"></i> Voice AI Conversation</h5>
+            </div>
+            <div class="card-body" style="padding: 16px;">
+
+               <!-- AI Configuration Section -->
+               <div
+                  style="background: rgba(105,48,195,0.06); border-radius: 10px; padding: 12px; margin-bottom: 14px; border: 1px solid rgba(105,48,195,0.15);">
+                  <label style="font-size: 12px; font-weight: 700; display: block; margin-bottom: 8px;">
+                     <i class="fa-solid fa-robot"></i> AI Configuration
+                     <span id="ai-connection-dot"
+                        style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#dc3545;margin-left:6px;"
+                        title="AI Server Status"></span>
+                  </label>
+                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                     <div>
+                        <label style="font-size: 11px; opacity: 0.7;">Agent Name</label>
+                        <input type="text" id="ai-agent-name" value="Atlas"
+                           style="width:100%; font-size: 12px; padding: 4px 8px; border-radius: 6px; border: 1px solid #ccc;">
+                     </div>
+                     <div>
+                        <label style="font-size: 11px; opacity: 0.7;">Personality</label>
+                        <select id="ai-personality-select"
+                           style="width:100%; font-size: 12px; padding: 4px 8px; border-radius: 6px; border: 1px solid #ccc;">
+                           <option value="greeter" selected>🖐 Greeter</option>
+                           <option value="assistant">📋 Assistant</option>
+                           <option value="companion">🐾 Companion</option>
+                           <option value="snarky">😏 Snarky</option>
+                        </select>
+                     </div>
+                  </div>
+                  <div style="margin-top: 8px;">
+                     <label style="font-size: 11px; opacity: 0.7;">AI Model</label>
+                     <div style="display: flex; gap: 6px;">
+                        <button class="btn btn-sm ai-model-btn active" id="ai-model-deepseek" data-model="deepseek"
+                           style="font-size: 11px; padding: 3px 10px; border-radius: 6px; background: #6930c3; color: white; border: none;">DeepSeek
+                           V3.2</button>
+                        <button class="btn btn-sm ai-model-btn" id="ai-model-qwen" data-model="qwen"
+                           style="font-size: 11px; padding: 3px 10px; border-radius: 6px; background: transparent; color: #333; border: 1px solid #ccc;">Qwen
+                           3.5</button>
+                     </div>
+                  </div>
+               </div>
+
+               <!-- Voice Controls -->
+               <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                  <button class="btn btn-success" id="voice-start-btn" style="font-weight: 600;">
+                     <i class="fa-solid fa-microphone"></i> Start Conversation
+                  </button>
+                  <button class="btn btn-danger" id="voice-stop-btn" style="display:none; font-weight: 600;">
+                     <i class="fa-solid fa-stop"></i> Stop Conversation
+                  </button>
+                  <span id="voice-status" style="font-size: 13px; opacity: 0.7;">Not active</span>
+               </div>
+               <div style="margin-top: 8px; display: flex; gap: 14px; flex-wrap: wrap; align-items: center;">
+                  <label style="font-size: 12px; font-weight: 600;">Audio Mode:</label>
+                  <label style="font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 4px;"
+                     title="Uses your browser microphone for input and browser speakers for output">
+                     <input type="radio" name="voice-mode" value="browser" checked>
+                     <i class="fa-solid fa-microphone"></i> Browser Mode
+                     <span style="font-size: 9px; opacity: 0.5;">(mic + speakers)</span>
+                  </label>
+                  <label style="font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 4px;"
+                     title="Audio comes from RP1 proximity and AI replies go through RP1 character voice">
+                     <input type="radio" name="voice-mode" value="rp1">
+                     <i class="fa-solid fa-globe"></i> RP1 World Audio
+                     <span style="font-size: 9px; opacity: 0.5;">(in/out through RP1)</span>
+                  </label>
+               </div>
+
+               <!-- Audio Level Meter (visible in RP1 mode) -->
+               <div style="margin-top: 8px;">
+                  <label style="font-size: 10px; opacity: 0.6; display: block; margin-bottom: 2px;">
+                     🎚️ RP1 Audio Level
+                  </label>
+                  <div style="background: rgba(0,0,0,0.1); border-radius: 4px; height: 8px; overflow: hidden;">
+                     <div id="voice-audio-level"
+                        style="height: 100%; width: 0%; background: #6c757d; border-radius: 4px; transition: width 0.1s ease, background 0.2s ease;">
+                     </div>
+                  </div>
+                  <!-- Waveform visualizer canvas -->
+                  <canvas id="voice-waveform" width="400" height="60"
+                     style="display: none; width: 100%; height: 60px; margin-top: 6px; border-radius: 6px; background: #1a1a2e;">
+                  </canvas>
+               </div>
+
+               <!-- TTS Configuration -->
+               <div style="margin-top: 10px; background: rgba(0,0,0,0.03); border-radius: 8px; padding: 10px;">
+                  <label style="font-size: 11px; font-weight: 600; display: block; margin-bottom: 6px;">
+                     🔊 Text-to-Speech Settings</label>
+                  <div style="display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; align-items: end;">
+                     <div>
+                        <label style="font-size: 10px; opacity: 0.6;">Voice</label>
+                        <select id="voice-select"
+                           style="width:100%; font-size: 11px; padding: 3px 6px; border-radius: 4px; border: 1px solid #ccc;">
+                        </select>
+                     </div>
+                     <div>
+                        <label style="font-size: 10px; opacity: 0.6;">Speed: <span
+                              id="tts-rate-label">1.0</span></label>
+                        <input type="range" id="tts-rate" min="0.5" max="2" step="0.1" value="1.0" style="width:100%;">
+                     </div>
+                     <div>
+                        <label style="font-size: 10px; opacity: 0.6;">Pitch: <span
+                              id="tts-pitch-label">1.0</span></label>
+                        <input type="range" id="tts-pitch" min="0.5" max="2" step="0.1" value="1.0" style="width:100%;">
+                     </div>
+                  </div>
+                  <div style="margin-top: 6px;">
+                     <button class="btn btn-sm btn-outline-secondary" id="tts-test-btn" style="font-size: 11px;">
+                        🔊 Test Voice</button>
+                  </div>
+               </div>
+
+               <!-- Live transcript -->
+               <div style="margin-top: 12px;">
+                  <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;">
+                     🎤 You said:</label>
+                  <div id="voice-user-transcript"
+                     style="background: rgba(0,0,0,0.05); border-radius: 8px; padding: 10px; min-height: 36px; font-size: 13px; color: #333;">
+                     <em style="opacity:0.5;">Speak to the AI avatar...</em>
+                  </div>
+               </div>
+
+               <!-- AI response -->
+               <div style="margin-top: 10px;">
+                  <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;">
+                     🤖 <span id="ai-name-label">Atlas</span> says:</label>
+                  <div id="voice-ai-response"
+                     style="background: linear-gradient(135deg, rgba(105,48,195,0.08), rgba(83,144,217,0.08)); border-radius: 8px; padding: 10px; min-height: 36px; font-size: 13px; color: #333;">
+                     <em style="opacity:0.5;">Waiting for input...</em>
+                  </div>
+               </div>
+
+               <!-- Action indicator -->
+               <div style="margin-top: 8px; font-size: 12px;">
+                  Action: <span id="voice-action" style="font-weight: 600; color: #6930c3;">—</span>
+               </div>
+
+               <!-- Chat history -->
+               <div style="margin-top: 12px;">
+                  <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;">
+                     💬 Conversation Log:
+                     <button class="btn btn-sm btn-outline-secondary" id="voice-clear-log"
+                        style="font-size: 10px; padding: 1px 6px; margin-left: 8px;">Clear</button>
+                  </label>
+                  <div id="voice-chat-log"
+                     style="background: rgba(0,0,0,0.03); border-radius: 8px; padding: 8px; max-height: 200px; overflow-y: auto; font-size: 12px;">
+                     <em style="opacity:0.5;">No messages yet</em>
+                  </div>
+               </div>
+            </div>
+         </div>
+
          <div class="card bg-light rounded-5">
             <div class="card-header">
                <h5 class="mb-0"><i class="fa-solid fa-database"></i> Persona Session &amp; Puppet Data</h5>

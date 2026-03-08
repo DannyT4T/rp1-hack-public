@@ -4,6 +4,7 @@ declare const MV: any;
 import { createLnGClient, ILnGClient, LnGUser, LnGPersona, GUEST_EMAIL } from "../mv/LnG.js";
 import { UserSession } from "./UserSession.js";
 import { ConnectionState } from "../types/index.js";
+import { VoiceConversation } from "./VoiceConversation.js";
 
 /** Credentials exported so callers can reference the same type. */
 export interface LoginCredentials {
@@ -36,9 +37,17 @@ export class LoginClient {
   private userSession: UserSession | null = null;
   private pendingUser: LnGUser | null = null;
   private avatarUpdateActive = false;
+  private voiceConversation: VoiceConversation;
 
   constructor(_container: HTMLElement) {
     this._pLnG = createLnGClient();
+    this.voiceConversation = new VoiceConversation('http://localhost:3333');
+    this.voiceConversation.setStatusCallback((msg) => this.appendStatus(`🎙️ ${msg}`));
+    this.voiceConversation.setActionCallback((action) => {
+      this.appendStatus(`🎬 AI action: ${action}`);
+      // TODO: wire to AgentBridge.executeAction when bridge is active
+    });
+    this.voiceConversation.init();
     this.bindUI();
   }
 
@@ -177,6 +186,12 @@ export class LoginClient {
     this.appendStatus(
       `Session started as "${this.userSession.username}" (${this.userSession.userId})`
     );
+
+    // Wire RP1 audio to voice conversation for broadcast
+    const audioMgr = this.userSession?.personaSession?.inWorld?.audio;
+    if (audioMgr) {
+      this.voiceConversation.setAudioManager(audioMgr);
+    }
   }
 
   // ─── Event binding ─────────────────────────────────────────────────────────

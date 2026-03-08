@@ -159,6 +159,82 @@ app.delete('/api/chat', (req, res) => {
   res.json({ success: true });
 });
 
+// Transcribe audio (for RP1 proximity audio → STT)
+// Tries Canopy Wave Whisper first, falls back to Groq free Whisper
+app.post('/api/transcribe', express.raw({ type: 'audio/*', limit: '5mb' }), async (req, res) => {
+  try {
+    const audioBuffer = req.body;
+    if (!audioBuffer || audioBuffer.length === 0) {
+      return res.status(400).json({ error: 'No audio data received' });
+    }
+
+    console.log(`[Transcribe] Received ${audioBuffer.length} bytes of audio`);
+
+    // Try Canopy Wave first
+    const canopyKey = process.env.CANOPY_WAVE_API_KEY;
+    const canopyUrl = process.env.CANOPY_WAVE_BASE_URL || 'https://inference.canopywave.io/v1';
+
+    // Try Groq (free Whisper API)
+    const groqKey = process.env.GROQ_API_KEY;
+
+    // Build form data helper
+    const makeFormData = (model) => {
+      const fd = new FormData();
+      fd.append('file', new Blob([audioBuffer], { type: 'audio/wav' }), 'audio.wav');
+      fd.append('model', model);
+      fd.append('language', 'en');
+      return fd;
+    };
+
+    // Attempt 1: Canopy Wave
+    if (canopyKey) {
+      try {
+        const fd = makeFormData('whisper-large-v3');
+        const r = await fetch(`${canopyUrl}/audio/transcriptions`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${canopyKey}` },
+          body: fd,
+        });
+        if (r.ok) {
+          const data = await r.json();
+          const text = data.text?.trim() || '';
+          console.log(`[Transcribe] Canopy result: "${text}"`);
+          return res.json({ text, source: 'canopy-whisper' });
+        }
+        console.warn(`[Transcribe] Canopy returned ${r.status}: ${await r.text()}`);
+      } catch (e) {
+        console.warn(`[Transcribe] Canopy error: ${e.message}`);
+      }
+    }
+
+    // Attempt 2: Groq (free)
+    if (groqKey) {
+      try {
+        const fd = makeFormData('whisper-large-v3-turbo');
+        const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${groqKey}` },
+          body: fd,
+        });
+        if (r.ok) {
+          const data = await r.json();
+          const text = data.text?.trim() || '';
+          console.log(`[Transcribe] Groq result: "${text}"`);
+          return res.json({ text, source: 'groq-whisper' });
+        }
+        console.warn(`[Transcribe] Groq returned ${r.status}: ${await r.text()}`);
+      } catch (e) {
+        console.warn(`[Transcribe] Groq error: ${e.message}`);
+      }
+    }
+
+    return res.json({ text: '', error: 'No working STT service. Add GROQ_API_KEY to .env (free at console.groq.com)', source: 'none' });
+  } catch (err) {
+    console.error('[Transcribe] Error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ─── Start Server ───────────────────────────────────────────────────────────
 
 app.listen(PORT, () => {
